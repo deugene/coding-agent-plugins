@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/review-spec.sh\"",
+            "timeout": 345600,
+            "statusMessage": "A spec review may be waiting in revdiff"
+          }
+        ]
+      }
+    ]
+  }
+}

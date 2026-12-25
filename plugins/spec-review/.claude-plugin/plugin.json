@@ -1,0 +1,6 @@
+{
+  "name": "spec-review",
+  "description": "Opens a spec in revdiff before the question that approves it, and hands your annotations to Claude",
+  "author": { "name": "deugene" },
+  "license": "MIT"
+}

@@ -1,0 +1,14 @@
+{
+  "name": "coding-agent-plugins",
+  "description": "Claude Code plugins from the coding-agent-plugins hub",
+  "owner": { "name": "deugene" },
+  "allowCrossMarketplaceDependenciesOn": ["revdiff"],
+  "plugins": [
+    {
+      "name": "spec-review",
+      "description": "Opens a spec in revdiff before the question that approves it",
+      "source": "./plugins/spec-review",
+      "dependencies": ["revdiff@revdiff"]
+    }
+  ]
+}

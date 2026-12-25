@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Stands in for the one herdr-app command that revdiff's launcher runs, for machines that have `hc` but not
+# the Herdr desktop app, such as a container. It gives the review terminal the space label of the agent's own
+# terminal, and the desktop app connected to this machine then opens a tab for it.
+# review-spec.sh puts this directory last on PATH, so a real herdr-app is used where there is one.
+
+die() { echo "$1" >&2; exit 1; }
+label() { jq -r --arg l "$1" '.labels[$l] // empty' <<<"$2"; }
+
+[ "$#" = 4 ] && [ "$1 $2 $3" = "do terminal.peek --terminal" ] || die "the spec-review stand-in for herdr-app doesn't support: $*"
+review="$4"
+[ -n "$SPEC_REVIEW_LAUNCHER" ] || die "SPEC_REVIEW_LAUNCHER is not set"
+
+own=$(hc get "$HC_TERMINAL_ID" --json 2>&1) || die "hc get $HC_TERMINAL_ID failed: $own"
+space=$(label herdr.space "$own")
+[ -n "$space" ] || die "the agent's terminal $HC_TERMINAL_ID is not in a Herdr space"
+[ -n "$(label where "$own")" ] || die "no Herdr window shows the agent's terminal $HC_TERMINAL_ID"
+out=$(hc label "$review" "herdr.space=$space" 2>&1) || die "hc label $review failed: $out"
+
+# The desktop app sets `where` to the tab a terminal is in. A hidden terminal gets the one of its parent, the
+# agent, and with no app connected there is none: in both cases nobody would see the review. The app needs a
+# moment to open the tab: the launcher repeats this command for a few seconds until it succeeds.
+tab=$(label where "$(hc get "$review" --json 2>/dev/null)")
+where=$(label where "$(hc get "$HC_TERMINAL_ID" --json 2>/dev/null)") # read again: the agent's tab can move
+[ -n "$tab" ] && [ -n "$where" ] && [ "$tab" != "$where" ] || die "no Herdr window opened a tab for the review"
+
+parent() { # ps is missing from slim images, /proc from macOS
+  if [ -r "/proc/$1/status" ]; then
+    sed -n 's/^PPid:[[:space:]]*//p' "/proc/$1/status"
+  else
+    ps -o ppid= -p "$1" 2>/dev/null | tr -d ' '
+  fi
+}
+# The user's launcher override can run the real launcher as a child, which would outlive it: end both.
+chain="" pid=$PPID
+while [ "${pid:-0}" -gt 1 ] && [ "$pid" != "$SPEC_REVIEW_LAUNCHER" ]; do
+  up=$(parent "$pid"); chain+=" $pid:$up"; pid=$up
+done
+[ "$pid" = "$SPEC_REVIEW_LAUNCHER" ] || chain="" # not started by the launcher: nothing else is ours to end
+hook=$(parent "$SPEC_REVIEW_LAUNCHER")
+
+gone() { # not_found is exit 3; any other failure, such as a restart of hc's server, says nothing about the terminal
+  local info
+  info=$(hc get "$review" --json 2>/dev/null) || { [ "$?" = 3 ]; return; }
+  [ "$(jq -r .state <<<"$info")" = finished ]
+}
+end_launcher() { # it would wait forever for a review that ended without reporting back
+  local link
+  for link in $chain; do # children first; a pid that has another parent by now is no longer the same process
+    [ "$(parent "${link%:*}")" != "${link#*:}" ] || kill -TERM "${link%:*}"
+  done
+  kill -TERM "$SPEC_REVIEW_LAUNCHER"
+}
+# Closing the tab ends the review before it can report back.
+# After a review that ended normally the launcher is gone well before the third miss.
+set -m # a process group of its own: cancelling the hook must not end the watcher with it
+(
+  trap '' HUP INT TERM
+  misses=0
+  while [ "$misses" -lt 3 ]; do
+    sleep 1
+    # the hook was cancelled, or the review has ended: nobody would read notes made from now on. `kill -0` can't
+    # tell: a killed launcher stays as a zombie, with another parent, where PID 1 reaps nothing (`sleep infinity`)
+    [ -n "$hook" ] && [ "$(parent "$SPEC_REVIEW_LAUNCHER")" = "$hook" ] ||
+      { hc kill "$review"; hc rm "$review"; end_launcher; exit; }
+    if gone; then misses=$((misses + 1)); else misses=0; fi
+  done
+  # the launcher ends without a word on TERM
+  echo "the review's Herdr tab was closed before the review ended" >>"$SPEC_REVIEW_ERR"
+  end_launcher
+) </dev/null >/dev/null 2>&1 &
