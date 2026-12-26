@@ -9,6 +9,11 @@
       "description": "Opens a spec in revdiff before the question that approves it",
       "source": "./plugins/spec-review",
       "dependencies": ["revdiff@revdiff"]
+    },
+    {
+      "name": "herdr-review",
+      "description": "Opens plans, Markdown files and diffs for review in Herdr, and hands your comments to Claude",
+      "source": "./plugins/herdr-review"
     }
   ]
 }

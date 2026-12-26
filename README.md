@@ -5,6 +5,7 @@ A hub of plugins for coding agents.
 | Plugin | What it does | Agents |
 |---|---|---|
 | [spec-review](plugins/spec-review/README.md) | Opens a spec in [revdiff](https://github.com/umputun/revdiff) when the agent asks you to approve it, and hands it your annotations | Claude Code |
+| [herdr-review](plugins/herdr-review/README.md) | Opens plans, Markdown files and diffs for review in a [Herdr](https://herdr.dev) tab, also from a container, and hands the agent your comments | Claude Code |
 
 ## Layout
 
