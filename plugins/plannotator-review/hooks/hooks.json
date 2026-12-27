@@ -1,0 +1,30 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "ExitPlanMode",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/plan.sh",
+            "args": [],
+            "timeout": 345600,
+            "statusMessage": "The plan may be waiting for your review in plannotator-tui"
+          }
+        ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/question.sh",
+            "args": [],
+            "timeout": 345600,
+            "statusMessage": "A file may be waiting for your review in plannotator-tui"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,13 +1,20 @@
-// stub Anthropic API: first turn -> AskUserQuestion from the file the prompt names as Q:<path>, after a tool_result -> echo it
+// stub Anthropic API. The last message decides: Q:<path> -> AskUserQuestion with the JSON in that file, P:<path> -> that file as the plan and
+// ExitPlanMode, B:<command> -> Bash, else text. What came since Claude's last answer is logged whole
 const http=require('http'),fs=require('fs');
 http.createServer((q,r)=>{let b='';q.on('data',d=>b+=d);q.on('end',()=>{
  if(!q.url.startsWith('/v1/messages')||q.url.includes('count_tokens')){r.writeHead(200,{'content-type':'application/json'});return r.end('{"input_tokens":1}')}
- let j=JSON.parse(b||'{}'),tools=(j.tools||[]).map(t=>t.name),last=(j.messages||[]).at(-1),c=last&&last.content;
- let tr=Array.isArray(c)&&c.find(x=>x.type==='tool_result');
- let block, stop='end_turn';
- if(tr){fs.appendFileSync('/tmp/toolresults.log',JSON.stringify(tr,null,1)+'\n=====\n');block={type:'text',text:'STUB GOT RESULT'}}
- else if(tools.includes('AskUserQuestion')){block={type:'tool_use',id:'toolu_'+Date.now(),name:'AskUserQuestion',input:JSON.parse(fs.readFileSync((JSON.stringify(j.messages).match(/.*Q:([\w./-]+)/s)||[])[1]))};stop='tool_use'}
- else block={type:'text',text:'ok'};
+ let j=JSON.parse(b||'{}'),tools=(j.tools||[]).map(t=>t.name),all=JSON.stringify(j.messages||[]);
+ let last=(j.messages||[]).findLast(m=>m.role==='user'),c=last&&last.content,text=typeof c==='string'?c:(c||[]).map(x=>x.text||'').join('\n');
+ let tr=Array.isArray(c)&&c.some(x=>x.type==='tool_result'),main=tools.includes('AskUserQuestion')||tools.includes('ExitPlanMode');
+ let use=(name,input)=>{block={type:'tool_use',id:'toolu_'+Date.now(),name,input};stop='tool_use'};
+ let block={type:'text',text:tr?'STUB GOT RESULT':'ok'}, stop='end_turn', m;
+ if(main||tr)fs.appendFileSync('/tmp/toolresults.log',JSON.stringify(j.messages.slice(j.messages.findLastIndex(m=>m.role==='assistant')+1),null,1)+'\n=====\n');
+ if(main){
+  if(m=text.match(/.*\bQ:([\w./-]+)/s))use('AskUserQuestion',JSON.parse(fs.readFileSync(m[1])));
+  else if(m=text.match(/.*\bP:([\w./-]+)/s)){fs.writeFileSync(all.match(/.*?(\/[^"\\\s`]*\/plans\/[\w-]+\.md)/s)[1],fs.readFileSync(m[1]));use('ExitPlanMode',{})}
+  else if(m=text.match(/.*\bB:([^\n]+)/s))use('Bash',{command:m[1],description:'stub'});
+  else if(!tr&&(m=all.match(/.*\bQ:([\w./-]+)/s)))use('AskUserQuestion',JSON.parse(fs.readFileSync(m[1]))); // "ask again"
+ }
  let msg={id:'msg_'+Date.now(),type:'message',role:'assistant',model:j.model,content:[],stop_reason:null,stop_sequence:null,usage:{input_tokens:1,output_tokens:1}};
  if(!j.stream){msg.content=[block];msg.stop_reason=stop;r.writeHead(200,{'content-type':'application/json'});return r.end(JSON.stringify(msg))}
  r.writeHead(200,{'content-type':'text/event-stream'});let s=(t,o)=>r.write(`event: ${t}\ndata: ${JSON.stringify({type:t,...o})}\n\n`);

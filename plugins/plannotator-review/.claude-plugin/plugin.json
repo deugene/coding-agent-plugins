@@ -1,0 +1,6 @@
+{
+  "name": "plannotator-review",
+  "description": "Opens plans, specs and diffs for review in plannotator-tui in a Herdr tab, and hands your comments to Claude",
+  "author": { "name": "deugene" },
+  "license": "MIT"
+}

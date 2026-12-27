@@ -5,8 +5,13 @@ description: Verify a plugin in this repo by running real Claude Code against a 
 
 # Verify a plugin at runtime
 
-`stub-api.js` stands in for the Anthropic API on port 8099. A prompt holding `Q:<path>` makes it answer with an
-`AskUserQuestion` call whose input is the JSON in that file. What Claude gets back lands in `/tmp/toolresults.log`.
+`stub-api.js` stands in for the Anthropic API on port 8099. A prompt tells it what to answer with:
+
+- `Q:<path>`: an `AskUserQuestion` call whose input is the JSON in that file.
+- `P:<path>`: `ExitPlanMode` with that file as the plan. Start Claude with `--permission-mode plan`.
+- `B:<command>`: a `Bash` call, such as the script of a review skill.
+
+What Claude gets, tool results, hook context and messages, lands in `/tmp/toolresults.log`.
 
 ## Set up
 
@@ -25,7 +30,19 @@ description: Verify a plugin in this repo by running real Claude Code against a 
 - Herdr: on a host with Herdr, use a throwaway `CLAUDE_CONFIG_DIR` and a PATH without `herdr-app`, and unset `TMUX`
   for Claude. Find the review with `hc ls --json` by its cwd; drive it with `hc keys` and `hc send`.
 
+## Drive plannotator-review
+
+- It needs a Herdr window. Use an isolated one, not the user's: a second Herdr home with its own core (`HC_SESSION` and `XDG_*`), and
+  `PLANNOTATOR_DATA_DIR` in it, or the notes land in the user's own. For Debian, add the container to that core as a machine, without
+  `--temp`: Herdr shows no tabs for those.
+- Start Claude with `hc run --label herdr.space=<id>`, and find the review by its name, `review-…`, in `hc ls --json`.
+- Drive it with `hc keys`: `c` comments on a block, `shift+m` on a whole diff, `shift+e` sends, `shift+a` approves, `q` quits. Type a
+  comment with `hc send --force`: the review reports itself as blocked.
+- A draft in Claude's input: type into `hc attach` through a pty, without Enter.
+
 ## Gotchas
+
+- Claude Code ignores keys in the first moment of a prompt. After Esc, wait until it is idle.
 
 - A tmux popup draws only on an attached client, and `capture-pane` on that session misses it: attach from an outer
   tmux (another `-L` socket) and capture the outer one.

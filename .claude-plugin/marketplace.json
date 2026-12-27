@@ -14,6 +14,11 @@
       "name": "herdr-review",
       "description": "Opens plans, Markdown files and diffs for review in Herdr, and hands your comments to Claude",
       "source": "./plugins/herdr-review"
+    },
+    {
+      "name": "plannotator-review",
+      "description": "Opens plans, specs and diffs for review in plannotator-tui in a Herdr tab, and hands your comments to Claude",
+      "source": "./plugins/plannotator-review"
     }
   ]
 }

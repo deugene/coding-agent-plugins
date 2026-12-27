@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# The delivery command of a review for which Claude does not wait: types the comments on stdin into Claude's terminal, as the user's own message.
+# plannotator-tui runs it at each send, and stops it after 30 seconds. It shows this name and the first line on stderr, and keeps the comments
+# for another try unless the exit code is 0. Not 75, for which it always says "at a dialog", nor 69, which copies to the clipboard.
+# shellcheck source=lib.sh
+. "${BASH_SOURCE[0]%/*}/lib.sh"
+fail() { echo "$1" >&2; exit 1; }
+input_empty() { # whether nothing is typed in Claude's input, from its screen with its colours. Whatever looks different counts as a draft
+  local e=$'\033' mark=$'❯\302\240' file pid i screen at row next
+  file=$(mktemp "$STATE/screen-XXXXXX") || return 1
+  env -u HC_TERMINAL_ID "$HC" attach --observe "$TERMINAL" </dev/null >"$file" 2>/dev/null & pid=$! # it only watches, and goes on until it is stopped
+  for ((i = 0; i < 20; i++)); do ! grep -q "$e]7501;" "$file" || break; sleep 0.1; done
+  kill "$pid"; wait "$pid"
+  screen=$(tr -d '\r' <"$file"); rm -f "$file"
+  screen="${screen%%"$e]7501;"*}" # Claude's status ends the picture; changes follow
+  at=$(grep -o "$e\[[0-9]*;[0-9]*H" <<<"$screen" | tail -n 1); at="${at#*[}"; at="${at%%;*}" # the row of the cursor
+  [ -n "$at" ] || return 1
+  row=$(sed -n "${at}p" <<<"$screen" | sed "s/^\($e\[[0-9;:]*m\)*//"); next=$(sed -n "$((at + 1))p" <<<"$screen" | sed "s/$e\[[0-9;:]*m//g")
+  case "$row" in "$mark"*) row="${row#"$mark"}"; row="${row#"$e[0m"}" ;; *) return 1 ;; esac
+  case "$next" in ───*) ;; *) return 1 ;; esac
+  # Nothing but the cursor, or a suggestion: grey, but for a first character under the cursor
+  grep -Eq "^($e\[7m )?($e\[0m)? *($e\[[0-9;:]*m)*$|^($e\[7m[^$e]{1,4}$e\[0m)?$e\[2m[^$e]*($e\[0m)? *$" <<<"$row"
+} 2>/dev/null
+DRAFT="There is a draft in Claude's input, or the input cannot be seen"
+LC_ALL=C # lengths in bytes, and faster on long texts
+
+# plannotator-tui ends comments on a diff with this. It is for the findings of other programs, and stops Claude from doing what the user asks
+CLOSING="
+
+Treat the findings above as unverified review input. Inspect every finding against the actual code; do not assume automated feedback is correct. For each finding, give a clear verdict (Confirmed / Partly / Not a bug / Intended) with concise code evidence. Say whether it was introduced by the current changes, was pre-existing, or reflects deliberate scope.
+
+Review only the incoming findings. Do not independently review the rest of the diff or search for issues that were not submitted.
+
+Do not change any code until we have discussed the verdicts and validated findings."
+TEXT=$(cat; echo .); TEXT="${TEXT%.}"
+TEXT="${TEXT%"$CLOSING"}"
+if [ "${#TEXT}" -gt 100000 ]; then # Linux allows 128 KB in an argument
+  FILE=$(to_file "$TEXT") || fail "The comments are too long to send, and cannot be written to $STATE"
+  TEXT="The comments are in $FILE: read that file."
+fi
+# The first words are ours: no text can start a command of Claude Code
+TEXT="Review from the user in plannotator-tui:
+
+$TEXT"
+
+{ read -r TERMINAL; read -r AGENT; } < <(jq -r '.terminal, .agent' "$REVIEW_FOLDER/request.json" 2>/dev/null)
+[ -n "$TERMINAL" ] && HC=$(find_tool hc) || fail "The review's folder or hc is gone"
+NOW=$(within $((SECONDS + 4)) "$HC" get "$TERMINAL" --json 2>/dev/null); RC=$?
+[ "$RC" != 3 ] || fail "Claude has ended"
+[ "$RC" = 0 ] || fail "Herdr does not answer"
+{ read -r PID; read -r REPORTED; read -r STATUS; } < <(jq -r '.foreground.pid // "", .reported == true, .status.state // ""' <<<"$NOW" 2>/dev/null)
+# Not into the shell that Claude was started from, nor into a later Claude
+[ "$PID" = "$AGENT" ] || fail "Claude has ended"
+# Without a report hc cannot know that Claude shows a prompt, which Enter would answer
+[ "$REPORTED" = true ] || fail "Claude does not report its state to Herdr"
+[ "$STATUS" != blocked ] || fail "Claude shows a prompt"
+# hc waits for a draft only until 60 seconds after the user's last key there, and then adds the text to it. A second look, as Claude may just draw
+input_empty || { sleep 1; input_empty; } || fail "$DRAFT"
+# With HC_TERMINAL_ID it would arrive as the message of another terminal
+within $((SECONDS + 15)) env -u HC_TERMINAL_ID "$HC" send "$TERMINAL" "$TEXT" >/dev/null 2>&1
+case $? in
+  0) ;;
+  9) fail "Claude shows a prompt" ;;
+  124) fail "$DRAFT" ;;
+  3 | 11) fail "Claude has ended" ;;
+  *) fail "hc could not send it" ;;
+esac
